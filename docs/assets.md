@@ -56,12 +56,15 @@ The XMB plays `ICON1.PMF` in place of `ICON0` while the game is selected. `ICON1
 its source: 144 frames at 29.97 fps, two passes of a 2.4 s animation, so it loops without a seam.
 
 ```bash
-python3 scripts/make_pmf.py assets/ICON1_source.mp4 assets/ICON1.PMF
+scripts/make_icon1.sh
 ```
 
-The script needs `ffmpeg` with `libx264`. ffmpeg can read PMF but cannot write it, so the script
-re-encodes the video and writes the container itself; its docstring lists the format rules. It is
-ported unchanged from SSB64PSP, whose icons it produced animate on a PSP Slim with firmware 6.61.
+The script needs `ffmpeg` with `libx264`. ffmpeg can read PMF but cannot write it, so
+[`pspbuild`](https://github.com/ItsNoHax/pspbuild) has ffmpeg encode the H.264 stream and writes
+the container itself; its [VIDEO.md](https://github.com/ItsNoHax/pspbuild/blob/main/docs/VIDEO.md)
+lists the format rules. Its muxer is a port of the Python one this project used before, and
+reproduces that script's output byte for byte; SSB64PSP's icons made that way animate on a PSP
+Slim with firmware 6.61.
 ffmpeg decoding the result does not prove the XMB will play it: the console's decoder is stricter,
 and only a physical PSP shows the animation.
 

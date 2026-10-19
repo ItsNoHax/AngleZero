@@ -666,7 +666,7 @@ dependencies = [
 [[package]]
 name = "pspbuild"
 version = "0.1.0"
-source = "git+https://github.com/ItsNoHax/pspbuild?rev=4fe3c5fd597636be7f42a79ced576daae3982a51#4fe3c5fd597636be7f42a79ced576daae3982a51"
+source = "git+https://github.com/ItsNoHax/pspbuild?rev=143a6e72aab70851d500b4473bab61ce10ca48b0#143a6e72aab70851d500b4473bab61ce10ca48b0"
 dependencies = [
  "aes",
  "clap",

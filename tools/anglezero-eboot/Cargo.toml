@@ -19,6 +19,11 @@ path = "src/main.rs"
 name = "anglezero-snd0"
 path = "src/bin/snd0.rs"
 
+# anglezero-icon1 encodes the animated XMB icon, assets/ICON1.PMF. Run by scripts/make_icon1.sh.
+[[bin]]
+name = "anglezero-icon1"
+path = "src/bin/icon1.rs"
+
 [dependencies]
 # Pinned like rust-psp, so a release is reproducible and cargo fetches it: nothing to install.
-pspbuild = { git = "https://github.com/ItsNoHax/pspbuild", rev = "4fe3c5fd597636be7f42a79ced576daae3982a51" }
+pspbuild = { git = "https://github.com/ItsNoHax/pspbuild", rev = "143a6e72aab70851d500b4473bab61ce10ca48b0" }

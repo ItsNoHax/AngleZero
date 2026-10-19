@@ -5,7 +5,7 @@ title = "Angle Zero"
 # PIC0 is the info panel the XMB draws over PIC1; it keeps its alpha, as the slot allows.
 xmb_icon_png = "assets/ICON0.png"
 # The animated icon the XMB plays while the game is selected, generated from ICON1_source.mp4 by
-# `scripts/make_pmf.py` and committed, so a build needs no encoder.
+# `scripts/make_icon1.sh` with pspbuild and committed, so a build needs no encoder.
 xmb_icon_pmf = "assets/ICON1.PMF"
 xmb_background_png = "assets/PIC1.png"
 xmb_background_overlay_png = "assets/PIC0.png"
