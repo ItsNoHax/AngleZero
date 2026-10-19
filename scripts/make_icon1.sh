@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate assets/ICON1.PMF — the animated XMB icon — from assets/ICON1_source.mp4.
 #
-# The encoder is pspbuild's, run through tools/pspbuild.sh at a pinned revision. It has ffmpeg
+# The encoder is pspbuild's (`cargo install --locked pspbuild`). It has ffmpeg
 # (with libx264, which must be installed) encode the H.264 stream and writes the PSMF container
 # itself: ffmpeg can read PMF but has no muxer for it.
 #
@@ -17,5 +17,6 @@ SRC="assets/ICON1_source.mp4"
 OUT="assets/ICON1.PMF"
 
 [ -f "$SRC" ] || { echo "missing $SRC" >&2; exit 1; }
+command -v pspbuild > /dev/null || { echo "pspbuild not found: cargo install --locked pspbuild" >&2; exit 1; }
 
-tools/pspbuild.sh video icon1 "$SRC" -o "$OUT"
+pspbuild video icon1 "$SRC" -o "$OUT"

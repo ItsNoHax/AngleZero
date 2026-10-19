@@ -6,7 +6,7 @@
 |---|---|
 | Rust nightly + `rust-src` | Pinned by [`rust-toolchain.toml`](../rust-toolchain.toml); rustup installs it automatically |
 | [`cargo-psp`](https://github.com/ItsNoHax/rust-psp) | Builds the `EBOOT.PBP` / `.prx` |
-| [`pspbuild`](https://github.com/ItsNoHax/pspbuild) | Encrypts the release EBOOT, encodes the XMB music and animated icon. `tools/pspbuild.sh` installs the pinned revision into `target/` on first use |
+| [`pspbuild`](https://github.com/ItsNoHax/pspbuild) | Encrypts the release EBOOT, encodes the XMB music and animated icon. `cargo install --locked pspbuild` |
 | PPSSPP (Flatpak) | Interactive runs |
 | `PPSSPPHeadless` | Scripted screenshots; see [Diagnostics](diagnostics.md#headless-screenshots) |
 

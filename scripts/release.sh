@@ -11,7 +11,7 @@
 # EBOOT because they are build artifacts of their own: recompiling one at a
 # different triangle budget replaces a file and does not rebuild the game.
 #
-# The EBOOT is encrypted with pspbuild (tools/pspbuild.sh, at a pinned revision), so
+# The EBOOT is encrypted with pspbuild (`cargo install --locked pspbuild`), so
 # it boots on official firmware as well as custom firmware. The one cargo-psp
 # writes is plain and runs only on custom firmware or an emulator.
 #
@@ -28,6 +28,8 @@ if [ -z "$VERSION" ]; then
     echo "could not determine a version, and none was given" >&2
     exit 1
 fi
+
+command -v pspbuild > /dev/null || { echo "pspbuild not found: cargo install --locked pspbuild" >&2; exit 1; }
 
 NAME="AngleZero"
 OUT="dist/${NAME}.${VERSION}.zip"
@@ -74,8 +76,8 @@ mkdir -p "$STAGE/PSP/GAME/${NAME}"
 # payload is a PSP module.
 echo ">> encrypting the EBOOT for official firmware"
 EBOOT="$STAGE/PSP/GAME/${NAME}/EBOOT.PBP"
-tools/pspbuild.sh encrypt "$PBP" -o "$EBOOT"
-VERIFY="$(tools/pspbuild.sh verify "$EBOOT")"
+pspbuild encrypt "$PBP" -o "$EBOOT"
+VERIFY="$(pspbuild verify "$EBOOT")"
 echo "$VERIFY" | sed 's/^/   /'
 if ! grep -q '^Module name:' <<<"$VERIFY"; then
     echo "REFUSING: the encrypted EBOOT does not decrypt to a PSP module" >&2

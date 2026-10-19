@@ -39,7 +39,7 @@ magick in.png -background black -alpha remove -alpha off -define png:color-type=
 To list what a built EBOOT actually contains, and check its PNG sections' sizes and alpha:
 
 ```bash
-tools/pspbuild.sh inspect target/mipsel-sony-psp/release/angle-zero.EBOOT.PBP
+pspbuild inspect target/mipsel-sony-psp/release/angle-zero.EBOOT.PBP
 ```
 
 It prints each section's offset, size and kind, a `WARNING:` line for a PNG that is the wrong size
@@ -76,10 +76,9 @@ fade or trim the ends.
 scripts/encode_music.sh
 ```
 
-The script encodes with [`pspbuild`](https://github.com/ItsNoHax/pspbuild), run through
-`tools/pspbuild.sh`, which installs the pinned revision into `target/` on first use. It needs
-nothing installed beyond cargo. `--exact` makes it fail rather than cut or change the source, and
-the result replaces `assets/SND0.AT3` only if `pspbuild audio inspect --strict` passes, so a file
+The script encodes with [`pspbuild`](https://github.com/ItsNoHax/pspbuild), installed with
+`cargo install --locked pspbuild`. `--exact` makes it fail rather than cut or change the source,
+and the result replaces `assets/SND0.AT3` only if `pspbuild audio inspect --strict` passes, so a file
 with any warning, a missing loop point included, is never written.
 
 ### XMB requirements
@@ -102,8 +101,8 @@ each rule.
 Check a file, or the copy inside a built EBOOT:
 
 ```bash
-tools/pspbuild.sh audio inspect --strict assets/SND0.AT3
-tools/pspbuild.sh inspect target/mipsel-sony-psp/release/angle-zero.EBOOT.PBP
+pspbuild audio inspect --strict assets/SND0.AT3
+pspbuild inspect target/mipsel-sony-psp/release/angle-zero.EBOOT.PBP
 ```
 
 Both end with a verdict; `--strict` makes any difference from the profile above a failure.
