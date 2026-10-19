@@ -36,19 +36,14 @@ alpha: it is an overlay, and the slot is meant to be transparent. To convert RGB
 magick in.png -background black -alpha remove -alpha off -define png:color-type=2 out.png
 ```
 
-To list what a built EBOOT actually contains:
+To list what a built EBOOT actually contains, and check its PNG sections' sizes and alpha:
 
 ```bash
-python3 - target/mipsel-sony-psp/release/angle-zero.EBOOT.PBP <<'PY'
-import struct, sys
-d = open(sys.argv[1], 'rb').read()
-o = struct.unpack('<8I', d[8:40])
-for i, n in enumerate(['PARAM.SFO','ICON0.PNG','ICON1.PMF','PIC0.PNG','PIC1.PNG','SND0.AT3','DATA.PSP','DATA.PSAR']):
-    size = (o[i+1] if i+1 < 8 else len(d)) - o[i]
-    if size:
-        print(f'{n:<12}{size:>9} bytes')
-PY
+tools/pspbuild.sh inspect target/mipsel-sony-psp/release/angle-zero.EBOOT.PBP
 ```
+
+It prints each section's offset, size and kind, a `WARNING:` line for a PNG that is the wrong size
+or has transparency, and the `SND0.AT3` and `DATA.PSP` details.
 
 ## Animated icon
 
@@ -81,10 +76,11 @@ fade or trim the ends.
 scripts/encode_music.sh
 ```
 
-The script encodes with [`pspbuild`](https://github.com/ItsNoHax/pspbuild), a workspace
-dependency, through `tools/anglezero-eboot`. It needs nothing installed beyond cargo. It refuses to
-write a file that pspbuild's validator finds anything wrong with, warnings included, or one that
-does not loop.
+The script encodes with [`pspbuild`](https://github.com/ItsNoHax/pspbuild), run through
+`tools/pspbuild.sh`, which installs the pinned revision into `target/` on first use. It needs
+nothing installed beyond cargo. `--exact` makes it fail rather than cut or change the source, and
+the result replaces `assets/SND0.AT3` only if `pspbuild audio inspect --strict` passes, so a file
+with any warning, a missing loop point included, is never written.
 
 ### XMB requirements
 
@@ -106,10 +102,11 @@ each rule.
 Check a file, or the copy inside a built EBOOT:
 
 ```bash
-cargo run --release -q -p anglezero-eboot -- target/mipsel-sony-psp/release/angle-zero.EBOOT.PBP /tmp/EBOOT.PBP
+tools/pspbuild.sh audio inspect --strict assets/SND0.AT3
+tools/pspbuild.sh inspect target/mipsel-sony-psp/release/angle-zero.EBOOT.PBP
 ```
 
-Its output includes `VALID: SND0.AT3 ...` and, if anything is off, a `WARNING: SND0.AT3:` line.
+Both end with a verdict; `--strict` makes any difference from the profile above a failure.
 
 ### Debugging playback
 

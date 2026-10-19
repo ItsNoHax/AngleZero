@@ -2,11 +2,13 @@
 # Regenerate assets/SND0.AT3 — the XMB background music — from assets/SND0_source.wav.
 #
 # ATRAC3 is Sony's codec and nothing packages an encoder for it: ffmpeg knows the format but
-# ships decoders only. The encoder here is pspbuild's, a workspace dependency, through
-# tools/anglezero-eboot. It writes what the XMB needs: RIFF/WAVE, LP4 (66 kbps) joint stereo,
+# ships decoders only. The encoder here is pspbuild's, run through tools/pspbuild.sh at a pinned
+# revision. It writes what the XMB needs: RIFF/WAVE, LP4 (66 kbps) joint stereo,
 # three QMF bands per frame (the XMB is silent on a frame that codes four), and `fact` and `smpl`
-# chunks so the music loops rather than stopping after one pass. It refuses to write a file that
-# its own validator finds anything wrong with, a missing loop point included.
+# chunks so the music loops rather than stopping after one pass. --exact makes it fail rather than
+# cut or otherwise change the source, a seamless loop whose seam any change would break. The result
+# is then checked strictly, warnings included: a missing loop point is only a warning, and it is
+# the fault the loop chunks exist to fix. The output is replaced only once it passes.
 #
 # The output is committed, so this only needs running if the source loop changes.
 #
@@ -21,4 +23,10 @@ OUT="assets/SND0.AT3"
 
 [ -f "$SRC" ] || { echo "missing $SRC" >&2; exit 1; }
 
-cargo run --release -q -p anglezero-eboot --bin anglezero-snd0 -- "$SRC" "$OUT"
+TMP="$(mktemp --suffix=.AT3)"
+trap 'rm -f "$TMP"' EXIT
+tools/pspbuild.sh audio snd0 --exact "$SRC" -o "$TMP"
+tools/pspbuild.sh audio inspect --strict "$TMP" > /dev/null
+chmod 644 "$TMP"
+mv "$TMP" "$OUT"
+echo "$SRC -> $OUT"

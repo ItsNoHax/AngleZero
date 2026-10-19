@@ -11,7 +11,7 @@
 # EBOOT because they are build artifacts of their own: recompiling one at a
 # different triangle budget replaces a file and does not rebuild the game.
 #
-# The EBOOT is encrypted with the pspbuild library (tools/anglezero-eboot), so
+# The EBOOT is encrypted with pspbuild (tools/pspbuild.sh, at a pinned revision), so
 # it boots on official firmware as well as custom firmware. The one cargo-psp
 # writes is plain and runs only on custom firmware or an emulator.
 #
@@ -69,9 +69,18 @@ mkdir -p "$STAGE/PSP/GAME/${NAME}"
 
 # Official firmware refuses a plain module, so encrypt DATA.PSP; the other
 # sections (PARAM.SFO, icon, background, music) are carried over unchanged.
-# The tool decrypts the result back and refuses unless it is the same module.
+# pspbuild decrypts the result back and refuses unless it is the same module;
+# verify then checks the header hash, both CMACs and the sizes, and that the
+# payload is a PSP module.
 echo ">> encrypting the EBOOT for official firmware"
-cargo run --release -q -p anglezero-eboot -- "$PBP" "$STAGE/PSP/GAME/${NAME}/EBOOT.PBP" | sed 's/^/   /'
+EBOOT="$STAGE/PSP/GAME/${NAME}/EBOOT.PBP"
+tools/pspbuild.sh encrypt "$PBP" -o "$EBOOT"
+VERIFY="$(tools/pspbuild.sh verify "$EBOOT")"
+echo "$VERIFY" | sed 's/^/   /'
+if ! grep -q '^Module name:' <<<"$VERIFY"; then
+    echo "REFUSING: the encrypted EBOOT does not decrypt to a PSP module" >&2
+    exit 1
+fi
 
 # The cars. A build without them runs and says so on the title screen, which is
 # not something to ship, so this refuses instead.

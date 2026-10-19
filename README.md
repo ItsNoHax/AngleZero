@@ -31,8 +31,8 @@ scripts/release.sh    # dist/AngleZero.<version>.zip, EBOOT encrypted for offici
 ```
 
 The EBOOT that `cargo psp` writes is unencrypted, so it runs only on custom firmware or in PPSSPP.
-`scripts/release.sh` encrypts it with [`pspbuild`](https://github.com/ItsNoHax/pspbuild), a
-workspace dependency that cargo fetches itself, so it also boots on official firmware.
+`scripts/release.sh` encrypts it with [`pspbuild`](https://github.com/ItsNoHax/pspbuild), which
+`tools/pspbuild.sh` installs at a pinned revision, so it also boots on official firmware.
 
 See [Building and running](docs/building.md) for toolchain setup and controls.
 

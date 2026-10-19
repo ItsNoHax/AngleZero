@@ -6,6 +6,7 @@
 |---|---|
 | Rust nightly + `rust-src` | Pinned by [`rust-toolchain.toml`](../rust-toolchain.toml); rustup installs it automatically |
 | [`cargo-psp`](https://github.com/ItsNoHax/rust-psp) | Builds the `EBOOT.PBP` / `.prx` |
+| [`pspbuild`](https://github.com/ItsNoHax/pspbuild) | Encrypts the release EBOOT, encodes the XMB music and animated icon. `tools/pspbuild.sh` installs the pinned revision into `target/` on first use |
 | PPSSPP (Flatpak) | Interactive runs |
 | `PPSSPPHeadless` | Scripted screenshots; see [Diagnostics](diagnostics.md#headless-screenshots) |
 
@@ -42,7 +43,6 @@ builds them. Use `-p <name>` or `--workspace`.
 | Crate | Purpose |
 |---|---|
 | `tools/anglezero-asset` | The car compiler |
-| `tools/anglezero-eboot` | Encrypts an EBOOT for official firmware, and encodes the looping XMB music and the animated icon, with the [`pspbuild`](https://github.com/ItsNoHax/pspbuild) library, pinned by git revision |
 
 ### Features
 
@@ -122,9 +122,9 @@ The script:
 2. Runs `cargo test`.
 3. Refuses to continue if the `.prx` contains devtools-only strings (`ms0:/ANGLEZERO/`, render-mode
    labels, diagnostic filenames).
-4. Encrypts the EBOOT's `DATA.PSP` with `anglezero-eboot`, so it boots on official firmware. The
-   tool verifies the result and refuses unless it decrypts back to the same module. The other
-   sections are copied unchanged.
+4. Encrypts the EBOOT's `DATA.PSP` with `pspbuild encrypt`, so it boots on official firmware.
+   pspbuild refuses unless the result decrypts back to the same module, and `pspbuild verify` then
+   checks its hashes, CMACs and sizes. The other sections are copied unchanged.
 5. Refuses to continue if `assets/compiled/` has no cars.
 6. Writes `dist/AngleZero.<version>.zip`:
 
