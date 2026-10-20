@@ -39,3 +39,17 @@ node = "Base_042_Lights"
 # keeps exactly that part.
 [reduce]
 drop_hidden = false
+# Raised from the default 4 to pay for the calliper weight below (see there). The tyres are already
+# at their full source count, so the extra share all goes to rim and calliper: ~160 triangles a wheel.
+wheel = 5.0
+
+# The brake callipers need their share back. The compiler used to pick a wheel's tyre by weight, and
+# took the heavy `SM_Hub` rim for it, so the rim sat in `tyre` and the callipers had `chrome` to
+# themselves. Now the tyre is picked by outer radius, the true tyre `TARMAC_TYRE` is `tyre`, and the
+# rim has moved into `chrome` beside the callipers, where its 2,194 triangles a wheel outweigh their
+# 450-550 in the allocation. Rendered alone and large, the blue front calliper behind the spokes
+# went from a calliper with its windows and bolts to two flat blue shards. The weight only moves
+# triangles inside the wheel, so on its own a weight big enough to restore the calliper (40) took them
+# from the rim and roughened the hub; 20 with `wheel = 5` matches the old calliper and keeps the rim.
+[reduce.parts]
+"SM_Brake" = 20.0

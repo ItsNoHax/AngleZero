@@ -51,13 +51,21 @@ match = ["Wheel.", "WheelBrake"]
 light = ["Head", "r_glass"]
 
 [reduce]
-# The tyres have modelled tread blocks, and at ~555 triangles each the decimator left a ragged,
-# furry outline. 1.8 buys them ~990; the share comes out of the rims (chrome 0.7, ~1,250 -> ~850,
-# still reading fine alone and large). Taking it from `body` instead (tyre 2.5 alone) starved the
-# black_m trim and lost the roof rails.
+# The tyre and the rim used to be the other way round: the compiler picked the tyre by weight, took
+# the rim, and the old `tyre = 1.8`, `chrome = 0.7` were there to feed the "tyre" (really the rim)
+# and starve the "chrome" (really the tread). Now it picks by outer radius and gets them right, and
+# those weights did the opposite: tread 1,775 a corner, rim 368 — centre badge gone, spokes faceted.
+#
+# Turned round: `chrome = 1.8` gives the rim and its brake hardware ~1,090 a corner (badge and lug
+# nuts back, spokes as smooth as HEAD's 982-triangle rim), `tyre = 0.8` keeps the tread at ~895,
+# above HEAD's ~850 and the same ragged-but-closed outline alone and large. That leaves the body
+# 12,575 against HEAD's 13,065, with the roof rails and black_m trim intact in the goldens; asking
+# for more rim costs body (chrome 2.5 with tyre 1.0 dropped it to 10,765). `trim = 0.7` holds the
+# body's own chrome where it was, ~70-90 triangles, rather than tripling it with the rims.
 #
 # The flecks and slivers once on the paint were not a budget fault either: Car_paint_Grey is one
 # surface the exporter split at 65k vertices into Object_32 and Object_33 as interleaved patches.
 # The compiler now rejoins those into one surface before welding, which closed them.
-tyre = 1.8
-chrome = 0.7
+tyre = 0.8
+chrome = 1.8
+trim = 0.7

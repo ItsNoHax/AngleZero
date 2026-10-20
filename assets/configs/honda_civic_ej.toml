@@ -21,6 +21,23 @@ match = ["Wheel1A", "Calliper"]
 # open from below straight into the cabin, and showed the background through the arches behind
 # the front tyres. Nothing on this model needs dropping.
 
+# The lamp mesh needs its share raised. Until the compiler learnt to sort blend-flagged but opaque
+# materials as opaque, the cabin drawn here was `LightEmissive_Geo`, an emissive duplicate shell
+# sorted as `light`, so the light category held 3,000-odd triangles and `Light_Geo_lodA` got about
+# 450 of them. With the real cabin back in `interior` that shell is hidden, the category's measured
+# pixels fell with it, and the lamp mesh came out at 164 triangles: the error-limited first pass
+# pruned the small outer tail-lens shells, and the rear lamps showed only their dark inner housing.
+# 2.2 (458 triangles) gives back exactly what the old build had; 4.0 (about 1,200) also fills in the
+# inner lenses on the boot lid and the headlight reflectors, which the old build showed as black,
+# for about 400 body triangles (3%) at no visible cost to the bodywork.
+light = 4.0
+
+[materials]
+# `InteriorA_Material` is the 57k-triangle cabin, and its UVs sample the swatch strip along the edge
+# of a label sheet, so drawn as a texture it came out as rainbow stripes across the dash, seats and
+# roll cage. Sampled into vertex colours it is the black-and-grey cabin it should be.
+palette = ["InteriorA_Material"]
+
 # Every lamp on this car is one part. `Light_Geo_lodA` is a single 12,108-triangle mesh holding the
 # headlights and the tail lights together, centred on the car's origin, and `LightEmissive_Geo` is
 # another just like it. The detector splits a lamp part into left and right by which side of the

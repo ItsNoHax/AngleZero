@@ -39,7 +39,11 @@ wheel = 2.6
 
 # The tyre is one 2,795-triangle mesh a corner and it was coming out at 165, which is a sidewall
 # with a visible seam down it. The budget is there: this car spends 10,245 of 15,000.
-tyre = 2.5
+#
+# 2.5 held it at ~800 until the compiler began picking the tyre by radius: the tread is now 1,475
+# triangles a corner rather than the old split's, and at 2.5 it fell to 535 while the rims rose to
+# 2,270. 3.8 puts it back at ~860.
+tyre = 3.8
 
 # Interior is 47,234 triangles under one material, second only to the paint, and none of it is
 # visible at night from behind the car.
@@ -53,7 +57,14 @@ interior = 2.0
 drop = ["Engine_Geo"]
 
 light = 8.0
-chrome = 8.0
+
+# 8.0 on everything chrome was right under the old tyre/rim split. Under the radius split it fed
+# the rims 2,270 triangles a corner, and the ~1,000 that took from the body opened gaps in the
+# black liner ahead of each front tyre, seen from low in front. 6.0 brings the rims back to
+# ~1,790 — spokes alone and large unchanged — and the liner closes as it did. `trim` keeps the
+# body's chrome (grille, badges) at the 8.0 it had; at 420 triangles it is spent whole either way.
+chrome = 6.0
+trim = 8.0
 
 # Two parts wound facing into the body, each culled whole because too few of its triangles are
 # seen only from behind for the sweep's 15% share to catch. Drawn two-sided, both faults close,
