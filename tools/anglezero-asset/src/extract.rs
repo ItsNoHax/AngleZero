@@ -49,7 +49,7 @@ pub fn load(path: &Path) -> Result<SourceModel> {
         for node in scene.nodes() {
             walk(
                 &node,
-                "",
+                &[],
                 &mat::IDENTITY,
                 &buffers,
                 default_material,
@@ -69,7 +69,7 @@ pub fn load(path: &Path) -> Result<SourceModel> {
 
 fn walk(
     node: &gltf::Node,
-    parent_name: &str,
+    ancestors: &[String],
     parent: &Mat4,
     buffers: &[gltf::buffer::Data],
     default_material: usize,
@@ -83,7 +83,7 @@ fn walk(
             if let Some(part) = convert_primitive(
                 &prim,
                 &name,
-                parent_name,
+                ancestors,
                 &world,
                 buffers,
                 default_material,
@@ -93,8 +93,12 @@ fn walk(
         }
     }
 
+    // Nearest first, so the parent is always the first entry.
+    let mut above = Vec::with_capacity(ancestors.len() + 1);
+    above.push(name.clone());
+    above.extend_from_slice(ancestors);
     for child in node.children() {
-        walk(&child, &name, &world, buffers, default_material, out)?;
+        walk(&child, &above, &world, buffers, default_material, out)?;
     }
     Ok(())
 }
@@ -102,7 +106,7 @@ fn walk(
 fn convert_primitive(
     prim: &gltf::Primitive,
     node: &str,
-    parent: &str,
+    ancestors: &[String],
     world: &Mat4,
     buffers: &[gltf::buffer::Data],
     default_material: usize,
@@ -159,7 +163,9 @@ fn convert_primitive(
 
     let mut part = Part {
         node: node.to_string(),
-        parent: parent.to_string(),
+        // An empty parent at the root, as before.
+        parent: ancestors.first().cloned().unwrap_or_default(),
+        ancestors: ancestors.to_vec(),
         material: prim.material().index().unwrap_or(default_material),
         positions,
         normals,

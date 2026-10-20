@@ -358,6 +358,170 @@ pub fn measure(model: &SourceModel, transparent: &[bool]) -> Visibility {
     }
 }
 
+/// Heights the underside is looked at from, in degrees below the horizon, for [`seen_from_below`].
+///
+/// None of the game's cameras goes here, which is why the main sweep leaves them out and why what
+/// is counted here never decides a part's share of the budget. It decides only whether a part that
+/// owns nothing from above is still part of the car: a floor pan, an arch liner or a tunnel is
+/// covered from every height the chase camera uses and is the only thing between the cabin and the
+/// road from underneath.
+const BELOW_ELEVATIONS: [f32; 3] = [-4.0, -16.0, -34.0];
+
+/// Resolution of the underside sweep. Twice the coarse sweep's, because the parts it is asked
+/// about are often a few centimetres thick seen edge-on, and it only counts, so it is cheap.
+const BELOW_RESOLUTION: usize = 256;
+
+/// Pixels each part owns seen from below, opaque parts only, glass not drawn at all.
+///
+/// Glass is left out rather than tested as `measure` tests it: from underneath nothing worth
+/// keeping is behind glass, and a part that only shows *through* a window from below is in the
+/// cabin and was already seen from above.
+fn seen_from_below(model: &SourceModel, transparent: &[bool]) -> Vec<u32> {
+    let bounds = model.bounds();
+    let centre = [
+        (bounds.min[0] + bounds.max[0]) * 0.5,
+        (bounds.min[1] + bounds.max[1]) * 0.5,
+        (bounds.min[2] + bounds.max[2]) * 0.5,
+    ];
+    let radius = radius_of(&bounds).max(1e-3);
+    let mut triangle_at = Vec::with_capacity(model.parts.len() + 1);
+    let mut total = 0;
+    for part in &model.parts {
+        triangle_at.push(total);
+        total += part.triangles();
+    }
+    triangle_at.push(total);
+    let part_of = |triangle: usize| -> usize {
+        match triangle_at.binary_search(&triangle) {
+            Ok(exact) => {
+                let mut at = exact;
+                while at + 1 < triangle_at.len() && triangle_at[at + 1] == triangle_at[at] {
+                    at += 1;
+                }
+                at
+            }
+            Err(after) => after - 1,
+        }
+    };
+
+    const N: usize = BELOW_RESOLUTION * BELOW_RESOLUTION;
+    struct Buffers {
+        depth: Vec<f32>,
+        owner: Vec<u32>,
+        facing: Vec<bool>,
+        pixels: Vec<u32>,
+    }
+    let views = views_at(&BELOW_ELEVATIONS);
+    let swept = sweep(
+        &views,
+        || Buffers {
+            depth: vec![f32::NEG_INFINITY; N],
+            owner: vec![u32::MAX; N],
+            facing: vec![false; N],
+            pixels: vec![0u32; model.parts.len()],
+        },
+        |b, view| {
+            b.depth.fill(f32::NEG_INFINITY);
+            b.owner.fill(u32::MAX);
+            for (index, part) in model.parts.iter().enumerate() {
+                if transparent.get(index).copied().unwrap_or(false) {
+                    continue;
+                }
+                raster_with(
+                    &part.positions,
+                    &part.indices,
+                    triangle_at[index],
+                    view,
+                    centre,
+                    radius,
+                    BELOW_RESOLUTION,
+                    &mut b.depth,
+                    &mut b.owner,
+                    &mut b.facing,
+                    true,
+                    false,
+                );
+            }
+            for slot in &b.owner {
+                if *slot != u32::MAX {
+                    b.pixels[part_of(*slot as usize)] += 1;
+                }
+            }
+        },
+    );
+    let mut pixels = vec![0u32; model.parts.len()];
+    for b in &swept {
+        for (total, p) in pixels.iter_mut().zip(&b.pixels) {
+            *total += p;
+        }
+    }
+    pixels
+}
+
+/// How much of everything seen from below a hidden part has to own to be kept as the car's
+/// underside. A floor pan is the largest thing there is from underneath — the Golf R32's owns 14%
+/// of it, the 350Z's chassis tray 5% — while what else the main sweep calls hidden and the
+/// underside sweep can glimpse is a bracket behind a wheel or a sun visor through a side window, at
+/// a few hundredths of a percent.
+const UNDERSIDE_SHARE: f64 = 0.01;
+
+/// Which parts the main sweep called hidden but are the car's underside, and so are kept.
+///
+/// A part qualifies when all of these hold:
+///
+/// * the main sweep gave it nothing;
+/// * it sits inside the footprint of the parts the main sweep did see, in plan, and does not reach
+///   below them — which is what a plinth or a ground plane under a showroom model does, and what
+///   gets it dropped as before;
+/// * its lowest point is in the bottom third of the car's height, so it is *under* the body rather
+///   than, say, a roof lining seen from below through the glass;
+/// * seen from below it owns at least [`UNDERSIDE_SHARE`] of everything that is seen.
+///
+/// The last test runs a sweep of its own, and only when some part passes the cheap ones.
+pub fn underside(model: &SourceModel, transparent: &[bool], pixels: &[u32]) -> Vec<bool> {
+    let n = model.parts.len();
+    let mut keep = vec![false; n];
+    let mut seen = Bounds::EMPTY;
+    for (part, px) in model.parts.iter().zip(pixels) {
+        if *px > 0 {
+            let b = part.bounds();
+            seen.add(b.min);
+            seen.add(b.max);
+        }
+    }
+    if seen.min[1] > seen.max[1] {
+        return keep;
+    }
+    // A centimetre of slack in plan, two below: floor pans are modelled flush with the sills.
+    let slack = 0.01;
+    let lower_third = seen.min[1] + (seen.max[1] - seen.min[1]) / 3.0;
+    let candidates: Vec<usize> = (0..n)
+        .filter(|&i| {
+            if pixels.get(i).copied().unwrap_or(0) != 0 || model.parts[i].triangles() == 0 {
+                return false;
+            }
+            let b = model.parts[i].bounds();
+            b.min[0] >= seen.min[0] - slack
+                && b.max[0] <= seen.max[0] + slack
+                && b.min[2] >= seen.min[2] - slack
+                && b.max[2] <= seen.max[2] + slack
+                && b.min[1] >= seen.min[1] - 2.0 * slack
+                && b.min[1] <= lower_third
+        })
+        .collect();
+    if candidates.is_empty() {
+        return keep;
+    }
+    let below = seen_from_below(model, transparent);
+    let total: u64 = below.iter().map(|p| *p as u64).sum();
+    for i in candidates {
+        if total > 0 && below[i] as f64 >= UNDERSIDE_SHARE * total as f64 {
+            keep[i] = true;
+        }
+    }
+    keep
+}
+
 /// Resolution of the silhouette's own sweep, per side.
 ///
 /// A silhouette is a few thousand triangles, so this can afford to be finer than either sweep over
@@ -901,5 +1065,46 @@ mod tests {
             flagged[solid_triangles..].iter().any(|n| *n),
             "the panel is only ever seen from behind"
         );
+    }
+
+    /// A flat sheet facing down, at height `y`, spanning x and z.
+    fn underside_sheet(node: &str, y: f32, x: f32, z: f32) -> Part {
+        let mut p = Part {
+            node: node.into(),
+            parent: node.into(),
+            ancestors: vec![node.into()],
+            material: 0,
+            positions: vec![[-x, y, -z], [x, y, -z], [x, y, z], [-x, y, z]],
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            indices: vec![0, 1, 2, 0, 2, 3],
+        };
+        p.ensure_normals();
+        p
+    }
+
+    /// The Golf R32's floor pan: tucked a millimetre under a body that covers it from every height
+    /// the sweep looks from, so it owns nothing — and it is the whole of the car from underneath.
+    #[test]
+    fn a_floor_pan_seen_only_from_below_is_kept() {
+        let model = model_of(vec![
+            box_part("body", [0.0, 1.15, 0.0], [1.8, 1.7, 4.0], 3),
+            underside_sheet("floor", 0.299, 0.7, 1.8),
+        ]);
+        let v = measure(&model, &[false, false]);
+        assert_eq!(v.pixels[1], 0, "the sweep must not see the floor for this to test anything");
+        assert_eq!(underside(&model, &[false, false], &v.pixels), vec![false, true]);
+    }
+
+    /// An engine sealed inside the body is hidden from below too, and still goes.
+    #[test]
+    fn a_part_sealed_inside_the_body_is_not_kept_as_underside() {
+        let model = model_of(vec![
+            box_part("body", [0.0, 1.15, 0.0], [1.8, 1.7, 4.0], 3),
+            box_part("engine", [0.0, 0.8, 1.0], [0.8, 0.4, 0.8], 2),
+        ]);
+        let v = measure(&model, &[false, false]);
+        assert_eq!(v.pixels[1], 0);
+        assert_eq!(underside(&model, &[false, false], &v.pixels), vec![false, false]);
     }
 }

@@ -157,13 +157,21 @@ Faults this fleet has had more than once, worth checking first:
 
 - **A floor dropped as a "plinth".** `drop = ["Base_Geo_lodA_Base_Geo_lodA"]` was the floor pan and
   inner arches on seven cars. A real plinth extends past the car's footprint and below the wheels.
-- **Opaque materials flagged BLEND in the source** go to `window` and are starved or swept away as
-  hidden. Cabins, engine bays and whole bodies have been lost this way. Fix with
-  `[materials] interior = [...]` plus `[reduce] interior = 2.0`.
-- **Rims deeper than the wheel node's child.** The wheel matcher checks node and parent names
-  only, so rims further down stay in the car-wide `chrome` and do not spin. Also, the heaviest part
-  of a wheel is taken as the tyre, which is wrong when the rim is heavier. Force both with
-  `[materials] tyre` / `chrome`.
+  Floors the sweep never sees from above are now kept automatically when they are the underside
+  (the report says "kept anyway: they are the underside"); `drop_hidden = false` is no longer
+  needed for that.
+- **Opaque materials flagged BLEND in the source** used to go to `window` and be starved or swept
+  away as hidden. Now automatic when at least 95% of the material's surface samples opaque texels
+  and its name does not say glass: the report gives "blends, but its texels are opaque". Still
+  check the cabin: a material with a band of half-transparent texels (the RX7 and Murciélago
+  engines) stays glass and needs `[materials] interior = [...]`, one with no name to go on lands in
+  `body`, and a restored cabin may need `[reduce] interior = 2.0`, or `palette` if it samples a
+  swatch strip (the Civic EJ).
+- **Rims deeper than the wheel node's child** and **the rim taken for the tyre** are both automatic
+  now: a part nested under a matched ancestor is taken into the wheel it sits centred in, and the
+  tyre is whatever reaches the wheel's outer radius (plus bead shells of a rubber-only material),
+  not the heaviest part. Render each wheel alone anyway; `[materials] tyre` / `chrome` still
+  override.
 - **Liners and seams culled away.** A back face needed inside a mostly front-facing part stays
   culled. `[reduce] two_sided = ["<part>"]` forces the whole part two-sided.
 

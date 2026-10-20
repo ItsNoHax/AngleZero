@@ -26,8 +26,9 @@ pub struct Wheel {
     pub width: f32,
     /// Indices into `SourceModel::parts`.
     pub parts: Vec<usize>,
-    /// The heaviest part of the assembly, which on every model seen so far is the tyre.
-    pub tyre: Option<usize>,
+    /// The parts that are the tyre: those reaching out to the wheel's outer radius. See
+    /// [`rubber_of`].
+    pub rubber: Vec<usize>,
     /// How far the wheel leans, in radians about the model's Z axis, measured off the tyre.
     ///
     /// Several of these cars are stanced and carry five or six degrees of it. It has to be
@@ -107,6 +108,7 @@ fn extract(part: &Part, indices: &[u32]) -> Part {
     let mut out = Part {
         node: part.node.clone(),
         parent: part.parent.clone(),
+        ancestors: part.ancestors.clone(),
         material: part.material,
         positions: Vec::new(),
         normals: Vec::new(),
@@ -263,6 +265,15 @@ pub fn identify(model: &mut SourceModel, config: &CarConfig) -> Found {
         .enumerate()
         .map(|(corner, parts)| measure(model, corner as u8, parts))
         .collect();
+    // Measured again with what was taken in, so the hub, the width and the tyre see the whole
+    // assembly. Only when something was: every other car keeps the numbers it had.
+    if adopt_nested(model, &config.wheels.patterns, &mut found.wheels) {
+        found.wheels = found
+            .wheels
+            .drain(..)
+            .map(|w| measure(model, w.corner, w.parts))
+            .collect();
+    }
     found
 }
 
@@ -278,11 +289,18 @@ fn measure(model: &SourceModel, corner: u8, parts: Vec<usize>) -> Wheel {
     // The rolling radius comes off the largest part rather than the assembly, because a caliper or
     // a bolt head sticking proud of the tread would otherwise inflate it, and a radius too large
     // makes the wheels scrub the road at a speed that does not match the car's.
+    //
+    // The heaviest part, which is not always the tyre: the 720S, NSX, S14, RAV4, Golf R32 and others
+    // have a rim heavier than their rubber, and which parts are tyre is `rubber` below. It is still
+    // what measures the wheel, because every car's radius and lean were signed off against it, the
+    // hub's height stands in for a radius measured short (see `rolling_radius`), and a disc of
+    // spokes gives the same axle as a ring of tread.
     let tyre = parts.iter().copied().max_by_key(|&i| model.parts[i].triangles());
     let tyre_bounds = tyre.map(|i| model.parts[i].bounds()).unwrap_or(all);
     let s = tyre_bounds.size();
     let radius = (s[1] + s[2]) * 0.25;
 
+    let rubber = rubber_of(model, &parts, &all);
     Wheel {
         corner,
         hub: centre(&all),
@@ -290,8 +308,174 @@ fn measure(model: &SourceModel, corner: u8, parts: Vec<usize>) -> Wheel {
         width: all.size()[0],
         camber: tyre.map(|i| camber_of(&model.parts[i])).unwrap_or(0.0),
         parts,
-        tyre,
+        rubber,
     }
+}
+
+/// How close to a wheel's outer radius a part has to reach to be part of its tyre, as a fraction of
+/// that radius.
+///
+/// The line falls in a wide gap. Across the fleet, rubber reaches 0.91 (the M5's sidewalls, whose
+/// shoulder the tread slabs cover) to 1.0; the outermost rim lips reach 0.58 (E30) to 0.85 (the
+/// 350Z's hub-and-rim). Even a stretched tyre on a deep rim puts the lip under 0.85, because the
+/// sidewall is never thinner than that.
+pub const RUBBER_REACH: f32 = 0.9;
+
+/// The parts of a wheel that are its tyre, by where they are rather than by how heavy they are.
+///
+/// A tyre is the outside of a wheel: whatever reaches the outer radius is rubber, and everything
+/// short of it — rim, spokes, disc, caliper, nuts — is hardware. That holds however the tyre is cut
+/// up: one ring (most cars), a tread band and its block patch (the Lada), or twenty-five tread slabs
+/// and two sidewalls (the M5, RS6, EK9), each of which reaches the radius on its own. Weight cannot
+/// say any of that, and on a third of the fleet the heaviest part of a wheel was its rim.
+///
+/// Distances are measured about the axle, taken as the assembly's thinnest dimension: a wheel is
+/// always wider across its face than through it, and that holds in whatever frame the model came.
+/// Where nothing has vertices — an empty assembly — the answer is empty and the caller's fallbacks
+/// stand.
+fn rubber_of(model: &SourceModel, parts: &[usize], all: &Bounds) -> Vec<usize> {
+    let size = all.size();
+    let axle = (0..3)
+        .min_by(|&a, &b| size[a].partial_cmp(&size[b]).unwrap_or(core::cmp::Ordering::Equal))
+        .unwrap_or(0);
+    let hub = centre(all);
+    let reach = |i: usize| -> f32 {
+        model.parts[i]
+            .positions
+            .iter()
+            .map(|v| {
+                let mut d2 = 0.0;
+                for k in 0..3 {
+                    if k != axle {
+                        d2 += (v[k] - hub[k]) * (v[k] - hub[k]);
+                    }
+                }
+                d2
+            })
+            .fold(0.0f32, f32::max)
+            .sqrt()
+    };
+    let reaches: Vec<f32> = parts.iter().map(|&i| reach(i)).collect();
+    let outer = reaches.iter().copied().fold(0.0f32, f32::max);
+    if outer <= 0.0 {
+        return Vec::new();
+    }
+    let mut rubber: Vec<usize> = parts
+        .iter()
+        .zip(&reaches)
+        .filter(|(_, r)| **r >= RUBBER_REACH * outer)
+        .map(|(i, _)| *i)
+        .collect();
+    // The bead. A tyre modelled as several shells can have one that stops short of the tread — the
+    // 720S's and R34's inner `TireBlur` ring reaches 0.83 and 0.81 — and that is no further out than
+    // a deep rim's lip, so reach alone cannot take it. What can is that it is the same rubber: it
+    // wears a material the tread wears and nothing inside the band wears, and it lies wholly in the
+    // band outside the rim, never reaching in past [`BEAD_BAND`] of the radius. The M5's wheel is
+    // one material from hub to tread, so its material says nothing and its rim barrels, which sit in
+    // the same band, stay hardware.
+    let nearest = |i: usize| -> f32 {
+        model.parts[i]
+            .positions
+            .iter()
+            .map(|v| {
+                (0..3)
+                    .filter(|&k| k != axle)
+                    .map(|k| (v[k] - hub[k]) * (v[k] - hub[k]))
+                    .sum::<f32>()
+            })
+            .fold(f32::MAX, f32::min)
+            .sqrt()
+    };
+    let inner: Vec<bool> = parts.iter().map(|&i| nearest(i) < BEAD_BAND * outer).collect();
+    let rubber_only = |m: usize| {
+        rubber.iter().any(|&i| model.parts[i].material == m)
+            && !parts.iter().zip(&inner).any(|(&i, &deep)| deep && model.parts[i].material == m)
+    };
+    let beads: Vec<usize> = parts
+        .iter()
+        .zip(&inner)
+        .filter(|(&i, &deep)| !deep && !rubber.contains(&i) && rubber_only(model.parts[i].material))
+        .map(|(&i, _)| i)
+        .collect();
+    rubber.extend(beads);
+    rubber.sort_unstable();
+    rubber
+}
+
+/// How far in a part may reach and still be the tyre's own bead, as a fraction of the outer radius.
+/// Rubber in this fleet stops at 0.71 (the M5's sidewalls) to 0.77 (the 720S's bead ring).
+pub const BEAD_BAND: f32 = 0.7;
+
+/// Parts the patterns name only through a grandparent or further up, taken into the wheel they sit
+/// inside.
+///
+/// The matcher reads a part's own name and its parent's, which is all most exporters need. Some nest
+/// deeper: the NSX's and S14's rims are `off1_Rim…` under a node that is under the wheel, so the
+/// wheel's name is two levels up and the rims stayed in the car-wide chrome, standing still while
+/// the tyres round them turned. Any ancestor would catch them, and would also catch everything under
+/// a model's root if a pattern happened to match the root's name — so an ancestor match only counts
+/// for a part that also sits inside a wheel already found from the nearer names: inside the box of
+/// that wheel's parts, give or take a tenth of its size, and centred on its axle.
+///
+/// Centred, because what is nested under a wheel's name is not all of it meant to turn. The
+/// Murciélago keeps its callipers under `Wheel1A_3D`, and the box test alone took them in: a
+/// calliper spun with the rim. A rim, a disc or a centre cap is round about the axle; a calliper
+/// sits off to one side of it.
+fn adopt_nested(model: &SourceModel, patterns: &[String], wheels: &mut [Wheel]) -> bool {
+    // Each wheel's box, padded, with its hub, its axle (the box's thinnest dimension) and how far
+    // off that axle a part's middle may be.
+    let boxes: Vec<(Bounds, [f32; 3], usize, f32)> = wheels
+        .iter()
+        .map(|w| {
+            let mut b = Bounds::EMPTY;
+            for &i in &w.parts {
+                let pb = model.parts[i].bounds();
+                b.add(pb.min);
+                b.add(pb.max);
+            }
+            let s = b.size();
+            let pad = 0.1 * s[0].max(s[1]).max(s[2]);
+            let axle = (0..3)
+                .min_by(|&a, &c| s[a].partial_cmp(&s[c]).unwrap_or(core::cmp::Ordering::Equal))
+                .unwrap_or(0);
+            let padded = Bounds {
+                min: [b.min[0] - pad, b.min[1] - pad, b.min[2] - pad],
+                max: [b.max[0] + pad, b.max[1] + pad, b.max[2] + pad],
+            };
+            (padded, centre(&b), axle, pad)
+        })
+        .collect();
+    let mut adopted = false;
+    for (i, part) in model.parts.iter().enumerate() {
+        if wheels.iter().any(|w| w.parts.contains(&i)) || part.triangles() == 0 {
+            continue;
+        }
+        let deeper = part
+            .ancestors
+            .iter()
+            .skip(1)
+            .any(|a| patterns.iter().any(|f| matches(a, f)));
+        if !deeper {
+            continue;
+        }
+        let b = part.bounds();
+        let middle = centre(&b);
+        let fits = |(w, hub, axle, pad): &(Bounds, [f32; 3], usize, f32)| {
+            let inside = (0..3).all(|k| b.min[k] >= w.min[k] && b.max[k] <= w.max[k]);
+            let off: f32 = (0..3)
+                .filter(|k| k != axle)
+                .map(|k| (middle[k] - hub[k]) * (middle[k] - hub[k]))
+                .sum::<f32>()
+                .sqrt();
+            // A tenth of the wheel's size: a rim modelled a few millimetres off true is still a rim.
+            inside && off <= *pad
+        };
+        if let Some(at) = boxes.iter().position(fits) {
+            wheels[at].parts.push(i);
+            adopted = true;
+        }
+    }
+    adopted
 }
 
 /// Which way the tyre's axle points, as an angle about Z.
@@ -485,6 +669,7 @@ pub(crate) mod tests {
         let mut p = Part {
             node: node.to_string(),
             parent: node.to_string(),
+            ancestors: vec![node.to_string()],
             material: 0,
             positions,
             normals: Vec::new(),
@@ -618,5 +803,161 @@ pub(crate) mod tests {
         assert_eq!(found.wheels.len(), 4);
         let fl = found.wheels.iter().find(|w| w.corner == 0).unwrap();
         assert!(fl.hub[2] < 0.0, "the config said the front left is at the back");
+    }
+
+    fn material(name: &str) -> Material {
+        Material {
+            name: name.into(),
+            base_color: [1.0; 4],
+            metallic: 0.0,
+            roughness: 1.0,
+            emissive: [0.0; 3],
+            image: None,
+            double_sided: false,
+            transparent: false,
+        }
+    }
+
+    /// One wheel at each corner whose rim outweighs its tyre, and whose tyre is not one part but
+    /// four slabs round the rim — the shape of the M5's and RS6's tread, and of every wheel where
+    /// the heaviest part was taken for the rubber and was not.
+    ///
+    /// `bead` adds a thin ring of the tyre's material inside the slabs, in the band a rim lip also
+    /// reaches, as the 720S's inner `TireBlur` shell does. `one_material` gives the rim the tyre's
+    /// material too, as the M5's wheel is one material from hub to tread.
+    fn slab_tyred_model(bead: bool, one_material: bool) -> SourceModel {
+        let mut parts = Vec::new();
+        for (x, z, tag) in [
+            (0.7f32, 1.3f32, "fl"),
+            (-0.7, 1.3, "fr"),
+            (0.7, -1.3, "rl"),
+            (-0.7, -1.3, "rr"),
+        ] {
+            let mut rim = box_part(&format!("wheel_{tag}_rim"), [x, 0.3, z], [0.22, 0.4, 0.4], 6);
+            rim.material = if one_material { 1 } else { 0 };
+            parts.push(rim);
+            for (i, (dy, dz, sy, sz)) in [
+                (0.25f32, 0.0f32, 0.1f32, 0.6f32),
+                (-0.25, 0.0, 0.1, 0.6),
+                (0.0, 0.25, 0.6, 0.1),
+                (0.0, -0.25, 0.6, 0.1),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut slab =
+                    box_part(&format!("wheel_{tag}_slab{i}"), [x, 0.3 + dy, z + dz], [0.2, sy, sz], 1);
+                slab.material = 1;
+                parts.push(slab);
+            }
+            if bead {
+                // Between the rim and the slabs, on the diagonal: it reaches 0.81 of the radius
+                // and comes no nearer the axle than 0.74, so reach alone would call it hardware.
+                let mut ring = box_part(
+                    &format!("wheel_{tag}_bead"),
+                    [x, 0.3 + 0.233, z + 0.233],
+                    [0.2, 0.02, 0.02],
+                    1,
+                );
+                ring.material = 1;
+                parts.push(ring);
+            }
+        }
+        parts.push(box_part("shell", [0.0, 0.8, 0.0], [1.8, 1.2, 4.2], 4));
+        SourceModel {
+            source: "test".into(),
+            credit: Default::default(),
+            parts,
+            materials: vec![material("alloy"), material("rubber")],
+            images: Vec::new(),
+        }
+    }
+
+    /// The tyre is what reaches the outside of the wheel, however many parts it is in and however
+    /// heavy the rim inside it is.
+    #[test]
+    fn the_tyre_is_what_reaches_the_outer_radius_not_the_heaviest_part() {
+        let mut model = slab_tyred_model(false, false);
+        let found = identify(&mut model, &config_matching(&["wheel_"]));
+        assert_eq!(found.wheels.len(), 4);
+        for w in &found.wheels {
+            let names: Vec<&str> = w.rubber.iter().map(|&i| model.parts[i].node.as_str()).collect();
+            assert_eq!(names.len(), 4, "corner {}: {names:?}", w.corner);
+            assert!(names.iter().all(|n| n.contains("slab")), "corner {}: {names:?}", w.corner);
+            let rim = w.parts.iter().find(|&&i| model.parts[i].node.ends_with("_rim")).unwrap();
+            assert!(!w.rubber.contains(rim), "the rim is the heaviest part and is not rubber");
+        }
+    }
+
+    /// A shell of the tyre's own rubber that stops short of the tread is still the tyre…
+    #[test]
+    fn a_bead_ring_of_the_tyres_material_is_tyre() {
+        let mut model = slab_tyred_model(true, false);
+        let found = identify(&mut model, &config_matching(&["wheel_"]));
+        for w in &found.wheels {
+            let bead = w.parts.iter().find(|&&i| model.parts[i].node.ends_with("_bead")).unwrap();
+            assert!(w.rubber.contains(bead), "corner {}", w.corner);
+        }
+    }
+
+    /// …but not when the material says nothing, because the rim wears it too.
+    #[test]
+    fn a_one_material_wheel_keeps_its_inner_parts_as_hardware() {
+        let mut model = slab_tyred_model(true, true);
+        let found = identify(&mut model, &config_matching(&["wheel_"]));
+        for w in &found.wheels {
+            let names: Vec<&str> = w.rubber.iter().map(|&i| model.parts[i].node.as_str()).collect();
+            assert!(names.iter().all(|n| n.contains("slab")), "corner {}: {names:?}", w.corner);
+        }
+    }
+
+    /// A rim two levels below the node that names the wheel turns with it; a calliper beside it,
+    /// nested the same way, does not.
+    #[test]
+    fn a_rim_nested_under_the_wheel_is_taken_in_and_a_calliper_is_not() {
+        let mut model = four_wheeled_model();
+        let mut extra = Vec::new();
+        for (x, z, tag) in [
+            (0.7f32, 1.3f32, "fl"),
+            (-0.7, 1.3, "fr"),
+            (0.7, -1.3, "rl"),
+            (-0.7, -1.3, "rr"),
+        ] {
+            let mut spokes = box_part(&format!("off1_spokes_{tag}"), [x, 0.3, z], [0.1, 0.38, 0.38], 2);
+            spokes.parent = format!("off1_{tag}");
+            spokes.ancestors = vec![spokes.parent.clone(), format!("wheelgroup_{tag}"), "root".into()];
+            extra.push(spokes);
+            let mut calliper =
+                box_part(&format!("calliper_{tag}"), [x, 0.3 + 0.15, z + 0.15], [0.05, 0.08, 0.08], 1);
+            calliper.parent = format!("caliper_holder_{tag}");
+            calliper.ancestors = vec![calliper.parent.clone(), format!("wheelgroup_{tag}"), "root".into()];
+            extra.push(calliper);
+        }
+        model.parts.extend(extra);
+        let found = identify(&mut model, &config_matching(&["tyre_", "rim_", "wheelgroup_"]));
+        assert_eq!(found.wheels.len(), 4);
+        for w in &found.wheels {
+            let names: Vec<&str> = w.parts.iter().map(|&i| model.parts[i].node.as_str()).collect();
+            assert!(names.iter().any(|n| n.starts_with("off1_spokes")), "{names:?}");
+            assert!(!names.iter().any(|n| n.starts_with("calliper")), "{names:?}");
+        }
+        // Each corner took its own rim, not a neighbour's.
+        for w in &found.wheels {
+            let spokes = w.parts.iter().find(|&&i| model.parts[i].node.starts_with("off1")).unwrap();
+            assert!(model.parts[*spokes].node.ends_with(CORNER_NAMES[w.corner as usize].trim_start_matches("wheel_")));
+        }
+    }
+
+    /// The ancestor match never reaches a part outside a wheel, whatever its ancestry says.
+    #[test]
+    fn a_body_part_under_a_matching_root_stays_in_the_body() {
+        let mut model = four_wheeled_model();
+        let mut panel = box_part("door", [0.9, 0.8, 0.0], [0.05, 0.8, 1.0], 2);
+        panel.parent = "doors".into();
+        panel.ancestors = vec!["doors".into(), "Car_with_wheels".into()];
+        model.parts.push(panel);
+        let found = identify(&mut model, &config_matching(&["tyre_", "rim_", "wheels"]));
+        let door = model.parts.len() - 1;
+        assert_eq!(found.corner_of(door), None);
     }
 }

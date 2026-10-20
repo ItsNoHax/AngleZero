@@ -205,6 +205,18 @@ pub fn compile(model: &mut SourceModel, config: &CarConfig, budget: usize) -> Re
         .map(|(p, _)| p.triangles())
         .sum();
     report.note_visibility(&seen, hidden_triangles);
+    // The sweep looks from where the game's cameras are, which is never underneath, so a floor pan
+    // is hidden to it. Kept anyway when it is the car's underside; see `visibility::underside`. It
+    // keeps no pixels, so it costs the floor of a part's share and stays out of the silhouette.
+    let underside = if config.reduce.drop_hidden {
+        visibility::underside(model, &transparent, &seen.pixels)
+    } else {
+        vec![false; model.parts.len()]
+    };
+    report.note_underside(
+        underside.iter().filter(|k| **k).count(),
+        model.parts.iter().zip(&underside).filter(|(_, k)| **k).map(|(p, _)| p.triangles()).sum(),
+    );
 
     // Everything the runtime needs to name a mesh, a material or a wheel — and the attribution
     // line, which is written first so that a car whose credit matters has it near the front of the
@@ -257,7 +269,7 @@ pub fn compile(model: &mut SourceModel, config: &CarConfig, budget: usize) -> Re
     let mut buckets: Vec<Bucket> = Vec::new();
     let mut dropped_by_name = 0usize;
     for (i, part) in model.parts.iter().enumerate() {
-        if config.reduce.drop_hidden && seen.pixels[i] == 0 {
+        if config.reduce.drop_hidden && seen.pixels[i] == 0 && !underside[i] {
             continue;
         }
         // Named in the config as not worth drawing at all. Counted so the report can say how much

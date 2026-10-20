@@ -41,6 +41,11 @@ pub struct Part {
     /// The node above it, which in every exporter seen so far is the part proper — the node is one
     /// child per material, the parent is the object a person would name.
     pub parent: String,
+    /// Every node above this one, nearest first, so `ancestors[0]` is `parent`. Some exporters nest
+    /// a wheel's rim two or three nodes below the object that names it as a wheel — the NSX's
+    /// `off1_RimBB` sits under `rim_Mesh` under the wheel — and a match on the parent alone leaves
+    /// it in the body.
+    pub ancestors: Vec<String>,
     pub material: usize,
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
@@ -183,6 +188,7 @@ mod tests {
         let mut p = Part {
             node: "quad".into(),
             parent: "quad".into(),
+            ancestors: vec!["quad".into()],
             material: 0,
             positions: vec![
                 [0.0, 0.0, 0.0],
@@ -208,6 +214,7 @@ mod tests {
         let mut p = Part {
             node: "t".into(),
             parent: "t".into(),
+            ancestors: vec!["t".into()],
             material: 0,
             positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
             normals: vec![[0.0, 0.0, -1.0]; 3],

@@ -22,6 +22,7 @@ mod inspect;
 mod lamps;
 mod mat;
 mod model;
+mod opacity;
 mod report;
 mod simplify;
 mod texture;

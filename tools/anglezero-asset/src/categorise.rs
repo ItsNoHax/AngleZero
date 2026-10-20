@@ -19,6 +19,7 @@ use angle_zero::azcar::Category;
 
 use crate::config::{CarConfig, MaterialRules};
 use crate::model::{Material, SourceModel};
+use crate::opacity;
 use crate::wheels::Found;
 
 /// Words that name a category across the models this has been pointed at. Sources come from
@@ -60,9 +61,39 @@ pub fn assign(model: &SourceModel, config: &CarConfig, wheels: &Found) -> Assign
     let mut categories = Vec::with_capacity(model.parts.len());
     let mut reasons = Vec::with_capacity(model.parts.len());
 
+    // Whether each material's blend flag is to be believed. See `opacity`: a material that asks to
+    // blend but whose surfaces sample opaque texels almost everywhere is sorted as if it were
+    // opaque — unless its name or its part says glass, because a window with a solid printed
+    // border is still a window.
+    let shares = opacity::opaque_shares(model);
     for (i, part) in model.parts.iter().enumerate() {
-        let material = &model.materials[part.material];
-        let (category, why) = decide(i, part.node.as_str(), material, config, wheels);
+        let mut material = model.materials[part.material].clone();
+        let solid = shares[part.material].is_some_and(|s| s >= opacity::OPAQUE_SHARE);
+        let glass = any_word(&material.name, WINDOW_WORDS)
+            || any_word(&part.node, WINDOW_WORDS)
+            || any_word(&part.parent, WINDOW_WORDS);
+        let disbelieved = material.transparent && solid && !glass;
+        if disbelieved {
+            material.transparent = false;
+        }
+        let (mut category, mut why) = decide(i, part.node.as_str(), &material, config, wheels);
+        // A blend flag that was not believed is evidence that the exporter was careless with this
+        // material, and an emissive factor from the same exporter is no better: the Murciélago's
+        // and the S14's cabins carry one for their dial backlights, and sorted as lamps they took a
+        // lamp's budget and lit the whole cabin. So here a name outranks emission — a lens named as
+        // one is still a lamp — and emission decides only when no name does.
+        if disbelieved && why == "the material is emissive" {
+            let mut dark = material.clone();
+            dark.emissive = [0.0; 3];
+            let (c, w) = decide(i, part.node.as_str(), &dark, config, wheels);
+            if w != "nothing said otherwise" {
+                (category, why) = (c, w);
+            }
+        }
+        if disbelieved && why != "named in the config" {
+            // Said in the report, so a part that moved out of `window` this way is easy to find.
+            why = "blends, but its texels are opaque";
+        }
         categories.push(category);
         reasons.push(why);
     }
@@ -84,14 +115,15 @@ fn decide(
         return (c, "named in the config");
     }
 
-    // Inside a wheel, the heaviest part is the tyre and everything else is hardware. Transparency
-    // still wins — some models put a plastic wheel-arch liner in with the wheel.
+    // Inside a wheel, whatever reaches the outer radius is the tyre and everything else is
+    // hardware (see `wheels::rubber_of`). Transparency still wins — some models put a plastic
+    // wheel-arch liner in with the wheel.
     if let Some(w) = wheels.wheels.iter().find(|w| w.parts.contains(&part)) {
         if material.transparent {
             return (Category::Window, "transparent part of a wheel");
         }
-        if w.tyre == Some(part) {
-            return (Category::Tyre, "the largest part of a wheel");
+        if w.rubber.contains(&part) {
+            return (Category::Tyre, "reaches the wheel's outer radius");
         }
         return (Category::Chrome, "wheel hardware");
     }
@@ -319,5 +351,60 @@ mod tests {
             category(&material("Scene_-_Root.002"), "front_windshield"),
             Category::Window
         );
+    }
+
+    /// A blended material whose texels are opaque is sorted as if it were opaque: by its name,
+    /// here, into the cabin. The same flag over clear texels is still glass.
+    #[test]
+    fn a_blended_material_with_opaque_texels_is_sorted_as_opaque() {
+        use crate::opacity::tests::{blended, model, png, quad};
+        let m = model(
+            vec![blended("InteriorA_Material1", Some(0), 1.0), blended("Window_Material", Some(1), 1.0)],
+            vec![png(1.0), png(0.0)],
+            vec![quad("Interior_Geo", 0), quad("Window_Geo", 1)],
+        );
+        let a = assign(&m, &CarConfig::unconfigured("T"), &Found::default());
+        assert_eq!(a.categories, vec![Category::Interior, Category::Window]);
+        assert_eq!(a.reasons[0], "blends, but its texels are opaque");
+    }
+
+    /// Glass stays glass when its name or its part says so, however solid its texture is: a
+    /// windscreen whose image is a printed sun strip is still a windscreen.
+    #[test]
+    fn glass_by_name_stays_glass_whatever_its_texels() {
+        use crate::opacity::tests::{blended, model, png, quad};
+        let m = model(
+            vec![blended("MAT_Glass_142", Some(0), 1.0), blended("Paint", Some(0), 1.0)],
+            vec![png(1.0)],
+            vec![quad("body_panel", 0), quad("rear_windscreen", 1)],
+        );
+        let a = assign(&m, &CarConfig::unconfigured("T"), &Found::default());
+        assert_eq!(a.categories, vec![Category::Window, Category::Window]);
+    }
+
+    /// A cabin whose material carries an emissive factor for its dials is still the cabin, once its
+    /// blend flag has been shown to be careless: the name decides before the emission does.
+    #[test]
+    fn an_emissive_cabin_with_opaque_texels_is_the_cabin_not_a_lamp() {
+        use crate::opacity::tests::{blended, model, png, quad};
+        let mut cabin = blended("InteriorA_Material1", Some(0), 1.0);
+        cabin.emissive = [1.0, 1.0, 1.0];
+        let mut glow = blended("Panel", Some(0), 1.0);
+        glow.emissive = [1.0, 1.0, 1.0];
+        let m = model(vec![cabin, glow], vec![png(1.0)], vec![quad("a", 0), quad("b", 1)]);
+        let a = assign(&m, &CarConfig::unconfigured("T"), &Found::default());
+        // Named: the cabin. Not named: emission is all there is, and it is a lamp.
+        assert_eq!(a.categories, vec![Category::Interior, Category::Light]);
+    }
+
+    /// What the config says still wins over all of it.
+    #[test]
+    fn the_config_still_wins_over_opaque_texels() {
+        use crate::opacity::tests::{blended, model, png, quad};
+        let m = model(vec![blended("InteriorA_Material1", Some(0), 1.0)], vec![png(1.0)], vec![quad("a", 0)]);
+        let mut config = CarConfig::unconfigured("T");
+        config.materials.window = vec!["InteriorA".into()];
+        let a = assign(&m, &config, &Found::default());
+        assert_eq!(a.categories, vec![Category::Window]);
     }
 }

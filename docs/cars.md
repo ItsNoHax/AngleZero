@@ -112,7 +112,7 @@ drop = ["Base_Geo_lodA_Base_Geo_lodA"]   # display plinth
 
 | Key | Description |
 |---|---|
-| `match` | Node-name fragments identifying wheel parts (tyre, rim, disc, caliper) |
+| `match` | Node-name fragments identifying wheel parts (tyre, rim, disc, caliper), matched on node and parent; a rim nested deeper is taken in if it sits centred in a found wheel |
 | `radius` | Override the rolling radius measured from the hub height |
 | `[wheels.front_left] node` (and `front_right`, `rear_left`, `rear_right`) | Name one corner explicitly |
 
@@ -225,9 +225,12 @@ Omitted keys use the game's reference car.
    same winding are removed (they create non-manifold edges that block decimation). Reversed
    duplicates are kept; they are intentional two-sided sheets.
 2. **Categorise** materials into `body`, `window`, `tyre`, `interior`, `light`, `chrome` by
-   keyword match on material and node names.
+   keyword match on material and node names. A material flagged `BLEND`/`MASK` is only sorted as
+   glass if its texels say so (see **Blend flags**), and inside a wheel the tyre is whatever
+   reaches the outer radius (see **Wheels and camber**).
 3. **Visibility sweep.** 72 viewpoints. A coarse 128 px pass measures each part's screen share; a
    512 px pass decides whether a part exists at all and whether culling it opens holes.
+   A part the sweep never sees is dropped, unless it is the car's underside (see **Underside**).
    This sweep and the silhouette's run their views across every core (`visibility::sweep`). The
    per-thread results are merged only by union or integer sum, so the output is byte-identical
    whatever the thread count. A car compiles in 2–3 s and the whole fleet in about a minute; on
@@ -360,9 +363,57 @@ budget. The coarse levels are built by `compile::spend_coarse`, not by LOD0's al
 
 ### Wheels and camber
 
-Wheel radius comes from hub height above the ground. Camber is measured from the source tyre (the
-axle is the smallest eigenvector of the vertex covariance), wheel vertices are stored upright, and
-the angle is stored in `WheelDef::camber`. The renderer applies steer, then camber, then spin.
+Wheel radius comes from hub height above the ground. Camber is measured from the heaviest part of
+the wheel (the axle is the smallest eigenvector of the vertex covariance), wheel vertices are
+stored upright, and the angle is stored in `WheelDef::camber`. The renderer applies steer, then
+camber, then spin.
+
+**Which parts are the tyre** is decided by geometry, not by triangle count (`wheels::rubber_of`).
+Radii are measured about the axle (the wheel's thinnest dimension) from the centre of the
+assembly. A part that reaches 90 % of the wheel's outer radius (`RUBBER_REACH`) is tyre, however
+many parts the tyre is cut into: one ring, a tread band and its block patch (Lada), or 25 slabs
+and two sidewalls (M5, RS6, EK9). Rim lips in this fleet reach 0.58–0.85, rubber 0.91–1.0. A
+part that stops short of that, such as an inner bead shell (720S and R34 `TireBlur`, 0.81–0.83), is
+also tyre when it wears a material that only rubber wears and never reaches inside 70 % of the
+radius (`BEAD_BAND`). A one-material wheel (M5) gets no bead rule, so its rim barrels stay chrome.
+Everything else in the wheel is `chrome`. `[materials] tyre` / `chrome` still override.
+
+**Rims nested deeper than the parent.** `[wheels] match` is checked against a part's node and
+parent. After the wheels are found, a part whose grandparent or any higher ancestor matches is
+taken into a wheel if it lies inside that wheel's box (padded by a tenth of its size) and is
+centred on its axle (`wheels::adopt_nested`). This takes the NSX's `off1_`/`off2_` and the S14's
+`Rim_C1`/`Rim_B_1` rims with no extra patterns. Callipers nested the same way (Murciélago) sit off
+the axle and stay in the body, so they do not spin.
+
+### Blend flags
+
+A material flagged `BLEND` or `MASK` with a base-colour alpha of 1 and an image is checked against
+its own texels (`opacity.rs`): four samples per triangle, weighted by area, at the UVs its parts
+use. If at least 95 % of that surface samples alpha ≥ 230 (`OPAQUE_SHARE`, `OPAQUE_TEXEL`), and
+neither the material name, the node nor the parent says glass (the `window` words), the flag is
+ignored and the part is sorted by the remaining rules as if it were opaque. For such a material a
+name outranks an emissive factor, so a cabin with backlit dials is `interior`, not `light`. The
+report gives these parts the reason "blends, but its texels are opaque".
+
+This restores the cabins of the EK9, Mini and Charger, and covers the interiors that nine configs
+name by hand. The Civic EJ's cabin comes back too, but its material samples the swatch strip of a
+label sheet and needs `[materials] palette`; until then it draws striped. Glass is unaffected: untextured lenses (`red_glass`, alpha 0.25) are never
+measured, and the fleet's textured windows sample 0–27 % opaque. Engine bays whose alpha has a
+band of half-transparent texels (RX7 84 %, Murciélago 72 %) stay in `window`; a config still has
+to name those. A material with no name to go on lands in `body`.
+
+### Underside
+
+The visibility sweep looks from +4° to +34°, so a floor pan covered by the cabin floor owns no
+pixels. A part the sweep calls hidden is kept when all of these hold (`visibility::underside`):
+it lies inside the plan footprint of the parts the sweep did see and does not reach below them (a
+plinth or ground plane does), its lowest point is in the bottom third of the car's height, and a
+second sweep from below (−4°, −16°, −34°, 256 px, opaque parts only) gives it at least 1 % of
+everything seen from there. That sweep runs only when some hidden part passes the plan and height
+tests. A kept part has no pixels, so it costs only the 4-triangle part floor and stays out of the
+silhouette. On the fleet this keeps the Golf R32's floor pan (71 triangles) and the 350Z's chassis
+tray (14); bolts and brackets behind wheels own a few hundredths of a percent and are still
+dropped. The report says `N of them (T triangles) kept anyway: they are the underside`.
 
 ### Lights
 
@@ -489,7 +540,10 @@ regression from an old fault.
 | Car drives backwards | Model faces −Z | `[spawn] yaw = 180` |
 | No headlights | Lenses categorised as glass, or unpaired | `[lights.headlight_*] node` |
 | Lamps on the wrong panel | Detector picked the wrong lens | `[lights]` entries; check with render mode 15 |
-| Part missing entirely | Dropped by visibility sweep (see `Visibility:` in the report) | `drop_hidden = false` to confirm; `[reduce.parts]` |
+| Part missing entirely | Dropped by visibility sweep (see `Visibility:` in the report). Floor pans seen only from below are kept automatically (**Underside**) | `drop_hidden = false` to confirm; `[reduce.parts]` |
+| Cabin or engine bay empty, or drawn as glass | Material flagged `BLEND`. Automatic when ≥ 95 % of its surface samples opaque texels (**Blend flags**); below that it stays glass | `[materials] interior = [...]`, plus `[reduce] interior` |
+| Rim stays still while the tyre turns | Rim nested below the node `match` names. Automatic when it is centred in a found wheel (**Wheels and camber**) | Add its node to `[wheels] match` |
+| Rim drawn as tyre, or tread starved as wheel hardware | Tyre picked wrongly. Now by outer radius, not by weight | `[materials] tyre` / `chrome` |
 | Grille or mesh is a flat slab | Lattice lost the allocation | `[reduce.parts]` weight |
 | Wheel is a disc, no spokes | Brake hardware behind the spokes took the share | Weight the rim up and hardware down, or `drop` it |
 | Alloy cuts through tyre | Tyre starved (often by a high `chrome` weight) | Lower `chrome`, raise `tyre`/`wheel` |

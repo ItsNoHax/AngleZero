@@ -60,6 +60,8 @@ pub struct Report {
     /// Source parts put back together because an exporter had split one surface into them, and how
     /// many surfaces they made.
     pub rejoined: (usize, usize),
+    /// Parts the sweep called hidden that were kept as the car's underside, and their triangles.
+    pub underside: (usize, usize),
     /// How many source materials brought a real image into the atlas.
     pub textured_materials: usize,
     /// Source images that had to be resized into their tile, as (name, from, to).
@@ -103,6 +105,7 @@ impl Report {
             levels: Vec::new(),
             dropped_by_name: (0, 0),
             rejoined: (0, 0),
+            underside: (0, 0),
             textured_materials: 0,
             resized: Vec::new(),
             atlas_grid: (0, 0),
@@ -236,6 +239,10 @@ impl Report {
     }
 
     /// Triangles left out because the config named them, and how many patterns did it.
+    pub fn note_underside(&mut self, parts: usize, triangles: usize) {
+        self.underside = (parts, triangles);
+    }
+
     pub fn note_rejoined(&mut self, parts: usize, surfaces: usize) {
         self.rejoined = (parts, surfaces);
     }
@@ -443,6 +450,14 @@ impl Report {
                 "            {:.1}% of the source model, dropped before the budget was shared out",
                 100.0 * self.hidden_triangles as f32 / self.source_triangles.max(1) as f32
             );
+            if self.underside.0 > 0 {
+                println!(
+                    "            {} of them ({} triangles) kept anyway: they are the underside, \
+                     seen only from below",
+                    commas(self.underside.0),
+                    commas(self.underside.1)
+                );
+            }
             if self.two_sided_triangles > 0 {
                 println!(
                     "            {} triangles are only ever seen from behind and are drawn \
