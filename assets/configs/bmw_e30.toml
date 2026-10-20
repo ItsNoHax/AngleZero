@@ -16,7 +16,8 @@ match = ["_rim", "Wheel1A"]
 
 [reduce]
 drop = ["Callip"]
-# The cabin, once it is `interior` (below): at the default weight its 5,592 triangles fell to 1,812
+# The cabin (`BMWM_Interior_Max1` carries an alpha channel but is opaque, which the compiler now
+# sorts as `interior`): at the default weight its 5,592 triangles fell to 1,812
 # and the steering wheel to a sliver. Doubled, it is 5,592 kept whole, with the round wheel and the
 # textured seats, and the tyres give up 32 triangles each for it without visibly changing.
 interior = 2.0
@@ -46,13 +47,6 @@ light = 12.0
 # it. Moving to `trim` (above) shifted the body by 35 triangles and took one of them. 1.1 gives it
 # 187 and the slot stays open.
 "BumperChassisF6_Mesh_M_Chassis_Max_BMW:M_CarPaint" = 1.1
-
-# The seats, dashboard and steering wheel wear `BMWM_Interior_Max1`, which carries an alpha channel,
-# so by default they went to `window` and were decimated as glass. This used to take the cabin out
-# of the silhouette (15.8% missing from the side, against 0.3%) and was held back for it; the
-# silhouette is now built from every part, whatever it is called.
-[materials]
-interior = ["BMWM_Interior_Max1"]
 
 # The inner (high-beam) headlamps. `BMWM_Light_Max1` paints them a flat grey in the image, because
 # the model makes them a mirror dish with its normal and metal maps, and the console has neither, so

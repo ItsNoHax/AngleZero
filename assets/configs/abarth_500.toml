@@ -18,8 +18,9 @@ match = ["Abarth_500_2014_Wheel"]
 # dropped as one: it sits inside the car's footprint (x ±0.79, z −1.64..1.85, y 0.10..1.35) and is
 # the floor pan and inner wheel arches. Dropping it left the cabin open from below.
 #
-# The cabin needs more than the 0.4 default once it is its own category (see [materials]): at 0.4
-# it gets ~800 triangles at 18% error and reads as shards.
+# The cabin needs more than the 0.4 default now that it is its own category (the compiler sorts
+# its BLEND-flagged but opaque material as cabin): at 0.4 it gets ~800 triangles at 18% error and
+# reads as shards.
 interior = 2.0
 # The lamps were starved at the 1.6 default: `Light_Geo` (6,688 triangles, every lamp's reflector)
 # came out at ~197 triangles, which erased the headlamp reflectors entirely (empty sockets you
@@ -30,13 +31,6 @@ light = 4.0
 # `Coloured_Geo` (chrome). With the cabin now paid for, chrome fell to ~1,600 triangles and the
 # holder, decimated, crossed through the plate: a black wedge over most of "ABARTH". 1.5 restores it.
 chrome = 1.5
-
-[materials]
-# `InteriorA_Material1` (38,111 triangles: dash, door cards, headliner, carpet) is flagged BLEND in
-# the source, so it sorted as window and starved alongside the glass — almost none of it survived.
-# Its texture is a decal sheet, but 98% of the geometry's area samples fully opaque texels, so it is
-# an opaque cabin. Same exporter and fix as the NSX and RS6.
-interior = ["InteriorA_Material"]
 
 # The tail-lamp lenses are `glass_light` — smoked, 48% black, the same material as the headlamp
 # covers — so over the grey reflector the tail lamps read grey. The real car's are red. Tint the

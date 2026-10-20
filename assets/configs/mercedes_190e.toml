@@ -109,7 +109,6 @@ chrome = [
     "EXT_Brake_Disc",
     "EXT_Calipers",
 ]
-tyre = ["EXT_Tyre"]
 
 [handling]
 # A 2.3-litre W201: 1220 kg, 2.665 m between the axles, and a multi-link rear that was the point

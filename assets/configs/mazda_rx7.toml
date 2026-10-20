@@ -72,8 +72,10 @@ at = [-0.58, 0.70, -2.16]
 radius = 0.28
 
 [materials]
-# Both of these materials are flagged transparent in the model, and blending is what sorts a part
-# into `window`. That put the whole 54,500-triangle cabin and the 19,600-triangle engine in with the
-# glass, where they were decimated to a few slabs drawn with the glass's alpha — the "rainbow
-# gradient" seen through the windows from below was the engine collapsed to one textured triangle.
-interior = ["InteriorA_Material", "EngineA_Material"]
+# The cabin and engine materials are both flagged transparent in the model, and blending is what
+# sorts a part into `window`. That put the 54,500-triangle cabin and the 19,600-triangle engine in
+# with the glass, where they were decimated to a few slabs drawn with the glass's alpha — the
+# "rainbow gradient" seen through the windows from below was the engine collapsed to one textured
+# triangle. The compiler now sees that the cabin's material is opaque and sorts it as `interior`
+# itself; the engine's it does not, so it is still named here.
+interior = ["EngineA_Material"]

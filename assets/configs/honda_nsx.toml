@@ -10,20 +10,20 @@ lods = [3000, 1200]
 silhouette = 1400
 
 [wheels]
-match = ["rim:", "Calliper", "Wheel1A", "off1_", "off2_"]
+match = ["rim:", "Calliper", "Wheel1A"]
 
 [reduce]
 # 95,904 source triangles of cabin and engine bay; at the default 0.4 they fell to 941 at 20% error.
 interior = 2.0
 
-# The wheel's heaviest part is the spoke face (Rim_Color_2), so the default would call it the tyre;
-# the rubber is the `rim:...Wheel1B` part.
 [materials]
+# The wheel's heaviest part is the spoke face (Rim_Color_2), which the compiler now files as chrome
+# on its own, but the rubber (the `rim:...Wheel1B` part) still has to be named as the tyre.
 tyre = ["rimHonda_NSXLBWorksRewardRecycled"]
-chrome = ["Rim_Color_2"]
-# The cabin and engine bay materials carry an alpha channel, so by default they went to `window`
-# and were decimated to nothing as glass.
-interior = ["InteriorA_Material1", "INT_Color_1", "Int_Color_2", "EngineA_Material1"]
+# The cabin and engine bay materials carry an alpha channel. The compiler now sees that the cabin's
+# are opaque and sorts them as `interior` itself; the engine bay's it does not, and without this it
+# goes to `window`.
+interior = ["EngineA_Material1"]
 
 # The tail-lamp housing in the shared LightA texture is pale grey, and the Red_glass lens over it is
 # only 25% opaque, so the band read salmon-pink. Tint the housing red behind the lens only; the
